@@ -5,13 +5,24 @@ import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BucketPickup;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -42,16 +53,41 @@ public class FluidPipetteItem extends Item {
     }
 
     @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.SOURCE_ONLY);
+
+        if (hit.getType() != HitResult.Type.BLOCK) {
+            return InteractionResultHolder.pass(stack);
+        }
+
+        IFluidHandlerItem pipetteHandler = getPipetteHandler(stack);
+        if (pipetteHandler == null) {
+            return InteractionResultHolder.pass(stack);
+        }
+
+        UseOnContext context = new UseOnContext(player, hand, hit);
+        InteractionResult result = tryPickupFluidBlock(context, pipetteHandler);
+        if (result.consumesAction()) {
+            return new InteractionResultHolder<>(result, stack);
+        }
+        return InteractionResultHolder.pass(stack);
+    }
+
+    @Override
     public InteractionResult useOn(UseOnContext context) {
         Level level = context.getLevel();
         IFluidHandler blockHandler = getBlockHandler(level, context.getClickedPos(), context.getClickedFace());
 
-        if (blockHandler == null) {
-            return InteractionResult.PASS;
-        }
-
-        if (level.isClientSide()) {
-            return InteractionResult.SUCCESS;
+        if (blockHandler != null) {
+            if (level.isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            IFluidHandlerItem pipetteHandler = getPipetteHandler(context.getItemInHand());
+            if (pipetteHandler == null) {
+                return InteractionResult.PASS;
+            }
+            return extractFromBlock(context, blockHandler, pipetteHandler);
         }
 
         IFluidHandlerItem pipetteHandler = getPipetteHandler(context.getItemInHand());
@@ -59,7 +95,12 @@ public class FluidPipetteItem extends Item {
             return InteractionResult.PASS;
         }
 
-        return extractFromBlock(context, blockHandler, pipetteHandler);
+        InteractionResult pickupResult = tryPickupFluidBlock(context, pipetteHandler);
+        if (pickupResult != InteractionResult.PASS) {
+            return pickupResult;
+        }
+
+        return tryPourIntoWorld(context, pipetteHandler);
     }
 
     public static boolean tryTransferOnLeftClick(PlayerInteractEvent.LeftClickBlock event) {
@@ -69,7 +110,21 @@ public class FluidPipetteItem extends Item {
 
         Player player = event.getEntity();
         ItemStack stack = player.getMainHandItem();
-        if (!stack.is(ModItems.FLUID_PIPETTE.get()) || getStoredAmount(stack) <= 0) {
+        if (!stack.is(ModItems.FLUID_PIPETTE.get())) {
+            return false;
+        }
+
+        if (player.isShiftKeyDown()) {
+            if (getStoredAmount(stack) <= 0) {
+                return false;
+            }
+            if (event.getLevel().isClientSide()) {
+                return true;
+            }
+            return emptyPipette(player, stack);
+        }
+
+        if (getStoredAmount(stack) <= 0) {
             return false;
         }
 
@@ -193,6 +248,107 @@ public class FluidPipetteItem extends Item {
         return InteractionResult.SUCCESS;
     }
 
+    private static InteractionResult tryPickupFluidBlock(UseOnContext context, IFluidHandlerItem pipetteHandler) {
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        BlockState state = level.getBlockState(pos);
+        FluidState fluidState = state.getFluidState();
+
+        if (fluidState.isEmpty() || !fluidState.isSource()) {
+            return InteractionResult.PASS;
+        }
+
+        Fluid fluid = fluidState.getType();
+        int stored = getStoredAmount(pipetteHandler);
+
+        if (stored > 0) {
+            FluidStack current = pipetteHandler.getFluidInTank(0);
+            if (current.getFluid() != fluid) {
+                sendStatus(context, Component.translatable("message.precision_fluid_pipette.cannot_mix"));
+            } else {
+                sendStatus(context, Component.translatable("message.precision_fluid_pipette.full"));
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        if (level.isClientSide()) {
+            return InteractionResult.SUCCESS;
+        }
+
+        if (state.getBlock() instanceof BucketPickup pickup) {
+            ItemStack result = pickup.pickupBlock(level, pos, state);
+            if (result.isEmpty()) {
+                return InteractionResult.PASS;
+            }
+        } else if (!level.setBlock(pos, Blocks.AIR.defaultBlockState(), 11)) {
+            return InteractionResult.PASS;
+        }
+
+        int filled = pipetteHandler.fill(new FluidStack(fluid, CAPACITY), IFluidHandler.FluidAction.EXECUTE);
+
+        SoundEvent sound = (fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA)
+                ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL;
+        level.playSound(null, pos, sound, SoundSource.BLOCKS, 1.0F, 1.0F);
+        sendStatus(context, Component.translatable("message.precision_fluid_pipette.extracted", filled));
+        return InteractionResult.SUCCESS;
+    }
+
+    private static InteractionResult tryPourIntoWorld(UseOnContext context, IFluidHandlerItem pipetteHandler) {
+        if (getStoredAmount(pipetteHandler) < CAPACITY) {
+            return InteractionResult.PASS;
+        }
+
+        FluidStack stored = pipetteHandler.getFluidInTank(0);
+        Fluid fluid = stored.getFluid();
+        if (!(fluid instanceof FlowingFluid flowing)) {
+            sendStatus(context, Component.translatable("message.precision_fluid_pipette.cannot_pour"));
+            return InteractionResult.SUCCESS;
+        }
+
+        Level level = context.getLevel();
+        BlockPos targetPos = context.getClickedPos().relative(context.getClickedFace());
+        BlockState existing = level.getBlockState(targetPos);
+
+        if (!existing.canBeReplaced()) {
+            return InteractionResult.PASS;
+        }
+
+        if (level.isClientSide()) {
+            return InteractionResult.SUCCESS;
+        }
+
+        BlockState fluidState = flowing.getSource().defaultFluidState().createLegacyBlock();
+        if (!existing.isAir()) {
+            level.destroyBlock(targetPos, true);
+        }
+        if (!level.setBlock(targetPos, fluidState, 11)) {
+            return InteractionResult.PASS;
+        }
+
+        pipetteHandler.drain(CAPACITY, IFluidHandler.FluidAction.EXECUTE);
+
+        SoundEvent sound = (fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA)
+                ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
+        level.playSound(null, targetPos, sound, SoundSource.BLOCKS, 1.0F, 1.0F);
+        sendStatus(context, Component.translatable("message.precision_fluid_pipette.poured"));
+        return InteractionResult.SUCCESS;
+    }
+
+    private static boolean emptyPipette(Player player, ItemStack stack) {
+        IFluidHandlerItem handler = getPipetteHandler(stack);
+        if (handler == null) {
+            return false;
+        }
+        int amount = getStoredAmount(handler);
+        if (amount <= 0) {
+            return false;
+        }
+        handler.drain(amount, IFluidHandler.FluidAction.EXECUTE);
+        player.level().playSound(null, player.blockPosition(), SoundEvents.BUCKET_EMPTY, SoundSource.PLAYERS, 0.8F, 1.2F);
+        player.displayClientMessage(Component.translatable("message.precision_fluid_pipette.emptied"), true);
+        return true;
+    }
+
     private static IFluidHandlerItem getPipetteHandler(ItemStack stack) {
         return stack.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
     }
@@ -221,7 +377,7 @@ public class FluidPipetteItem extends Item {
         }
     }
 
-    private static void playTransferSound(UseOnContext context, net.minecraft.sounds.SoundEvent sound) {
+    private static void playTransferSound(UseOnContext context, SoundEvent sound) {
         context.getLevel().playSound(
                 null,
                 context.getClickedPos(),
