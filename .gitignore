@@ -1,0 +1,11 @@
+.gradle/
+.jdk/
+build/
+out/
+run/
+repo/
+src/generated/
+
+*.class
+*.log
+*.tmp
