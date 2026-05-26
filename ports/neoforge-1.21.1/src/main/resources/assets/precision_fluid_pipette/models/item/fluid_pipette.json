@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "precision_fluid_pipette:item/fluid_pipette"
+  }
+}
+

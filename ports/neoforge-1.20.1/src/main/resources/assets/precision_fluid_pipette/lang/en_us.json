@@ -1,0 +1,14 @@
+{
+  "item.precision_fluid_pipette.fluid_pipette": "Fluid Pipette",
+  "item.precision_fluid_pipette.fluid_pipette.empty": "Empty",
+  "item.precision_fluid_pipette.fluid_pipette.capacity": "Capacity: %s mB",
+  "item.precision_fluid_pipette.fluid_pipette.contents": "%s: %s / %s mB",
+  "message.precision_fluid_pipette.cannot_mix": "The pipette already contains another fluid",
+  "message.precision_fluid_pipette.empty": "The pipette is empty",
+  "message.precision_fluid_pipette.extracted": "Extracted %s mB",
+  "message.precision_fluid_pipette.full": "The pipette is full",
+  "message.precision_fluid_pipette.inserted": "Inserted %s mB",
+  "message.precision_fluid_pipette.no_fluid": "No fluid to extract",
+  "message.precision_fluid_pipette.target_full": "The target cannot accept this fluid"
+}
+

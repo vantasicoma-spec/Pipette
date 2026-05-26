@@ -1,95 +1,31 @@
-plugins {
-    id 'java-library'
-    id 'maven-publish'
-    id 'net.neoforged.gradle.userdev' version '7.1.36'
-}
-
 tasks.named('wrapper', Wrapper).configure {
     distributionType = Wrapper.DistributionType.BIN
 }
 
-version = mod_version
-group = mod_group_id
+defaultTasks 'buildAll'
 
-repositories {
-}
+def portDirs = ['neoforge-1.21.1', 'forge-1.21.1', 'forge-1.20.1', 'neoforge-1.20.1']
 
-base {
-    archivesName = mod_id
-}
+def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+def gradlewPath = file(isWindows ? 'gradlew.bat' : 'gradlew').absolutePath
 
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-
-runs {
-    configureEach {
-        systemProperty 'forge.logging.markers', 'REGISTRIES'
-        systemProperty 'forge.logging.console.level', 'debug'
-        workingDirectory project.layout.projectDirectory.dir('run').dir(name)
-        modSource project.sourceSets.main
-    }
-
-    client {
-        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-    }
-
-    server {
-        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        argument '--nogui'
-    }
-
-    gameTestServer {
-        systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-    }
-
-    data {
-        arguments.addAll '--mod', project.mod_id, '--all',
-                '--output', file('src/generated/resources/').getAbsolutePath(),
-                '--existing', file('src/main/resources/').getAbsolutePath()
+def portBuildTasks = portDirs.collect { portName ->
+    tasks.register("buildPort_${portName.replace('-', '_').replace('.', '_')}", Exec) {
+        group = 'build'
+        description = "Builds the ${portName} port."
+        workingDir = projectDir
+        commandLine gradlewPath, '-p', "ports/${portName}", 'build'
     }
 }
 
-configurations {
-    runtimeClasspath.extendsFrom localRuntime
-}
-
-dependencies {
-    implementation "net.neoforged:neoforge:${neo_version}"
-}
-
-tasks.withType(ProcessResources).configureEach {
-    var replaceProperties = [
-            minecraft_version      : minecraft_version,
-            minecraft_version_range: minecraft_version_range,
-            neo_version            : neo_version,
-            loader_version_range   : loader_version_range,
-            mod_id                 : mod_id,
-            mod_name               : mod_name,
-            mod_license            : mod_license,
-            mod_version            : mod_version,
-            mod_authors            : mod_authors,
-            mod_description        : mod_description
-    ]
-    inputs.properties replaceProperties
-
-    filesMatching(['META-INF/neoforge.mods.toml']) {
-        expand replaceProperties
+portBuildTasks.eachWithIndex { taskProvider, idx ->
+    if (idx > 0) {
+        taskProvider.configure { mustRunAfter portBuildTasks[idx - 1] }
     }
 }
 
-publishing {
-    publications {
-        register('mavenJava', MavenPublication) {
-            from components.java
-        }
-    }
-    repositories {
-        maven {
-            url "file://${project.projectDir}/repo"
-        }
-    }
+tasks.register('buildAll') {
+    group = 'build'
+    description = 'Builds every port jar sequentially in isolated Gradle processes.'
+    dependsOn portBuildTasks
 }
-
-tasks.withType(JavaCompile).configureEach {
-    options.encoding = 'UTF-8'
-}
-

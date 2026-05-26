@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"c:\\\\solution\\\\Pipette\" -Force)",
+      "Bash(Select-Object Name, PSIsContainer)",
+      "PowerShell(Get-ChildItem -Path \"c:\\\\solution\\\\Pipette\\\\ports\" -Directory | ForEach-Object { Write-Output \"=== $\\($_.Name\\) ===\" ; Get-ChildItem -Path $_.FullName -File -ErrorAction SilentlyContinue | Where-Object {$_.Name -like 'build.gradle' -or $_.Name -like 'gradle.properties'} | Select-Object Name })",
+      "Bash(git mv *)",
+      "PowerShell(.\\\\gradlew.bat 2>&1)",
+      "PowerShell(.\\\\gradlew.bat --continue 2>&1 | Out-File -Encoding utf8 build-log.txt; Write-Output \"DONE exit=$LASTEXITCODE\")",
+      "PowerShell(.\\\\gradlew.bat --continue 2>&1 | Out-File -Encoding utf8 build-log2.txt; Write-Output \"DONE exit=$LASTEXITCODE\")",
+      "Bash(grep -nE \"^> Task |FAILED$|BUILD \\(FAILED|SUCCESSFUL\\)|What went wrong|error:|cannot find|Could not find\" build-log2.txt)",
+      "Bash(echo \"exit=$?\")",
+      "Bash([ -f \"$JAR\" ])",
+      "Bash(unzip -l /c/Users/Roma/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.21.1-52.1.14_mapped_official_1.21.1/forge-1.21.1-52.1.14_mapped_official_1.21.1.jar)",
+      "Bash(grep -E \"fluids/capability/.+\\\\.class$\")",
+      "Bash(unzip -p /c/Users/Roma/.gradle/caches/forge_gradle/minecraft_user_repo/net/minecraftforge/forge/1.21.1-52.1.14_mapped_official_1.21.1/forge-1.21.1-52.1.14_mapped_official_1.21.1.jar net/minecraftforge/common/extensions/IForgeItem.class)",
+      "Bash(javap -p /tmp/forge-inspect/iforgeitem.class)",
+      "PowerShell(.\\\\gradlew.bat -p ports\\\\neoforge-1.20.1 build 2>&1 | Out-File -Encoding utf8 nf-1.20.1-log.txt; Write-Output \"DONE exit=$LASTEXITCODE\")",
+      "PowerShell(.\\\\gradlew.bat -p ports\\\\forge-1.21.1 build 2>&1 | Out-File -Encoding utf8 f21-log.txt; Write-Output \"DONE exit=$LASTEXITCODE\")",
+      "PowerShell(.\\\\gradlew.bat 2>&1 | Out-File -Encoding utf8 final-log.txt; Write-Output \"DONE exit=$LASTEXITCODE\")"
+    ]
+  }
+}

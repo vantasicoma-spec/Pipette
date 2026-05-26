@@ -1,0 +1,14 @@
+{
+  "item.precision_fluid_pipette.fluid_pipette": "Пипетка для жидкости",
+  "item.precision_fluid_pipette.fluid_pipette.empty": "Пусто",
+  "item.precision_fluid_pipette.fluid_pipette.capacity": "Вместимость: %s mB",
+  "item.precision_fluid_pipette.fluid_pipette.contents": "%s: %s / %s mB",
+  "message.precision_fluid_pipette.cannot_mix": "В пипетке уже другая жидкость",
+  "message.precision_fluid_pipette.empty": "Пипетка пустая",
+  "message.precision_fluid_pipette.extracted": "Извлечено %s mB",
+  "message.precision_fluid_pipette.full": "Пипетка заполнена",
+  "message.precision_fluid_pipette.inserted": "Перелито %s mB",
+  "message.precision_fluid_pipette.no_fluid": "Нет жидкости для извлечения",
+  "message.precision_fluid_pipette.target_full": "Цель не принимает эту жидкость"
+}
+

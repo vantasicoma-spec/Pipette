@@ -24,10 +24,10 @@ G G
 
 ## Build
 
-Use Java 21 and run:
+Use Java 21 (Java 17 for the 1.20.1 ports) and run:
 
 ```sh
-./gradlew build
+./gradlew
 ```
 
-The built mod jar will be in `build/libs/`.
+The built mod jars will be in `ports/<port-name>/build/libs/`. See [PORTS.md](PORTS.md) for the full list of supported loader/version combinations.
