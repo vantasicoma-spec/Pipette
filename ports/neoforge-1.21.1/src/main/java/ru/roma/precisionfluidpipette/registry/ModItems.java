@@ -14,7 +14,7 @@ public final class ModItems {
             "fluid_pipette",
             FluidPipetteItem::new,
             new Item.Properties()
-                    .stacksTo(1)
+                    .stacksTo(64)
     );
 
     private ModItems() {

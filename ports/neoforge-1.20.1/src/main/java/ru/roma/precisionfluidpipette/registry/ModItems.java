@@ -14,7 +14,7 @@ public final class ModItems {
 
     public static final RegistryObject<FluidPipetteItem> FLUID_PIPETTE = ITEMS.register(
             "fluid_pipette",
-            () -> new FluidPipetteItem(new Item.Properties().stacksTo(1))
+            () -> new FluidPipetteItem(new Item.Properties().stacksTo(64))
     );
 
     private ModItems() {

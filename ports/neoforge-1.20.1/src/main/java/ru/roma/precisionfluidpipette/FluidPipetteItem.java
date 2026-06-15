@@ -26,6 +26,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
@@ -53,6 +54,11 @@ public class FluidPipetteItem extends Item {
     }
 
     @Override
+    public int getMaxStackSize(ItemStack stack) {
+        return getStoredAmount(stack) > 0 ? 1 : 64;
+    }
+
+    @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         BlockHitResult hit = getPlayerPOVHitResult(level, player, ClipContext.Fluid.SOURCE_ONLY);
@@ -61,15 +67,10 @@ public class FluidPipetteItem extends Item {
             return InteractionResultHolder.pass(stack);
         }
 
-        IFluidHandlerItem pipetteHandler = getPipetteHandler(stack);
-        if (pipetteHandler == null) {
-            return InteractionResultHolder.pass(stack);
-        }
-
         UseOnContext context = new UseOnContext(player, hand, hit);
-        InteractionResult result = tryPickupFluidBlock(context, pipetteHandler);
+        InteractionResult result = withSplitOnFill(context, h -> tryPickupFluidBlock(context, h));
         if (result.consumesAction()) {
-            return new InteractionResultHolder<>(result, stack);
+            return new InteractionResultHolder<>(result, player.getItemInHand(hand));
         }
         return InteractionResultHolder.pass(stack);
     }
@@ -83,24 +84,20 @@ public class FluidPipetteItem extends Item {
             if (level.isClientSide()) {
                 return InteractionResult.SUCCESS;
             }
-            IFluidHandlerItem pipetteHandler = getPipetteHandler(context.getItemInHand());
-            if (pipetteHandler == null) {
-                return InteractionResult.PASS;
-            }
-            return extractFromBlock(context, blockHandler, pipetteHandler);
+            return withSplitOnFill(context, h -> extractFromBlock(context, blockHandler, h));
         }
 
-        IFluidHandlerItem pipetteHandler = getPipetteHandler(context.getItemInHand());
-        if (pipetteHandler == null) {
+        IFluidHandlerItem heldHandler = getPipetteHandler(context.getItemInHand());
+        if (heldHandler == null) {
             return InteractionResult.PASS;
         }
 
-        InteractionResult pickupResult = tryPickupFluidBlock(context, pipetteHandler);
+        InteractionResult pickupResult = withSplitOnFill(context, h -> tryPickupFluidBlock(context, h));
         if (pickupResult != InteractionResult.PASS) {
             return pickupResult;
         }
 
-        return tryPourIntoWorld(context, pipetteHandler);
+        return tryPourIntoWorld(context, heldHandler);
     }
 
     public static boolean tryTransferOnLeftClick(PlayerInteractEvent.LeftClickBlock event) {
@@ -109,8 +106,15 @@ public class FluidPipetteItem extends Item {
         }
 
         Player player = event.getEntity();
-        ItemStack stack = player.getMainHandItem();
-        if (!stack.is(ModItems.FLUID_PIPETTE.get())) {
+        ItemStack stack;
+        InteractionHand hand;
+        if (player.getMainHandItem().is(ModItems.FLUID_PIPETTE.get())) {
+            stack = player.getMainHandItem();
+            hand = InteractionHand.MAIN_HAND;
+        } else if (player.getOffhandItem().is(ModItems.FLUID_PIPETTE.get())) {
+            stack = player.getOffhandItem();
+            hand = InteractionHand.OFF_HAND;
+        } else {
             return false;
         }
 
@@ -146,7 +150,7 @@ public class FluidPipetteItem extends Item {
         UseOnContext context = new UseOnContext(
                 event.getLevel(),
                 player,
-                InteractionHand.MAIN_HAND,
+                hand,
                 stack,
                 new BlockHitResult(Vec3.atCenterOf(event.getPos()), event.getFace(), event.getPos(), false)
         );
@@ -186,6 +190,40 @@ public class FluidPipetteItem extends Item {
                         fluid.getAmount(),
                         CAPACITY
                 ).withStyle(ChatFormatting.GRAY));
+    }
+
+    @FunctionalInterface
+    private interface FillAction {
+        InteractionResult run(IFluidHandlerItem handler);
+    }
+
+    private static InteractionResult withSplitOnFill(UseOnContext context, FillAction action) {
+        ItemStack original = context.getItemInHand();
+        Player player = context.getPlayer();
+
+        if (original.getCount() <= 1 || player == null) {
+            IFluidHandlerItem handler = getPipetteHandler(original);
+            if (handler == null) {
+                return InteractionResult.PASS;
+            }
+            return action.run(handler);
+        }
+
+        ItemStack single = original.copyWithCount(1);
+        IFluidHandlerItem tempHandler = getPipetteHandler(single);
+        if (tempHandler == null) {
+            return InteractionResult.PASS;
+        }
+
+        InteractionResult result = action.run(tempHandler);
+
+        if (!context.getLevel().isClientSide()
+                && result.consumesAction()
+                && getStoredAmount(tempHandler) > 0) {
+            ItemStack outcome = ItemUtils.createFilledResult(original, player, single, false);
+            player.setItemInHand(context.getHand(), outcome);
+        }
+        return result;
     }
 
     private static InteractionResult extractFromBlock(UseOnContext context, IFluidHandler blockHandler, IFluidHandlerItem pipetteHandler) {

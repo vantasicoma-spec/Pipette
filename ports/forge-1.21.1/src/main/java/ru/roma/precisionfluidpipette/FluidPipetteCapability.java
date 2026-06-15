@@ -1,6 +1,7 @@
 package ru.roma.precisionfluidpipette;
 
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
@@ -69,6 +70,7 @@ public final class FluidPipetteCapability implements ICapabilityProvider, IFluid
                 updated.setAmount(current.getAmount() + filled);
             }
             container.set(ModDataComponents.STORED_FLUID.get(), updated);
+            container.set(DataComponents.MAX_STACK_SIZE, 1);
         }
         return filled;
     }
@@ -99,6 +101,7 @@ public final class FluidPipetteCapability implements ICapabilityProvider, IFluid
             int remaining = current.getAmount() - drained;
             if (remaining <= 0) {
                 container.remove(ModDataComponents.STORED_FLUID.get());
+                container.remove(DataComponents.MAX_STACK_SIZE);
             } else {
                 FluidStack updated = current.copy();
                 updated.setAmount(remaining);
